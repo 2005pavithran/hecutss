@@ -381,35 +381,103 @@ def toggle_vendor_slot():
 
     return jsonify({"success": True, "vendor_id": vendor_id, "slot_time": slot_time, "is_disabled": is_disabled}), 200
 
+def get_gateway_credentials():
+    """Fetches active Razorpay mode, key, and secret from platform_settings table."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT setting_key, setting_value FROM platform_settings")
+    settings = dict(cursor.fetchall())
+    conn.close()
+
+    mode = settings.get('payment_mode', 'test')
+    test_key = settings.get('test_razorpay_key', 'rzp_test_T5NwTjIZNfc1H2')
+    test_secret = settings.get('test_razorpay_secret', 'MsUPFaqSWIOSd5X2vd2xoVsA')
+    live_key = settings.get('live_razorpay_key', '')
+    live_secret = settings.get('live_razorpay_secret', '')
+
+    active_key = live_key if (mode == 'live' and live_key) else test_key
+    active_secret = live_secret if (mode == 'live' and live_secret) else test_secret
+
+    return {
+        "mode": mode,
+        "active_key": active_key,
+        "active_secret": active_secret,
+        "test_key": test_key,
+        "test_secret": test_secret,
+        "live_key": live_key,
+        "live_secret": live_secret
+    }
+
+@app.route('/api/admin/gateway_settings', methods=['GET'])
+def get_gateway_settings():
+    gw = get_gateway_credentials()
+    return jsonify({
+        "success": True,
+        "mode": gw['mode'],
+        "active_key": gw['active_key'],
+        "test_key": gw['test_key'],
+        "test_secret": gw['test_secret'],
+        "live_key": gw['live_key'],
+        "live_secret": gw['live_secret']
+    }), 200
+
+@app.route('/api/admin/gateway_settings', methods=['POST'])
+def save_gateway_settings():
+    data = request.form if request.form else request.get_json(silent=True) or {}
+    mode = data.get('mode', 'test').strip().lower()
+    test_key = data.get('test_key', 'rzp_test_T5NwTjIZNfc1H2').strip()
+    test_secret = data.get('test_secret', 'MsUPFaqSWIOSd5X2vd2xoVsA').strip()
+    live_key = data.get('live_key', '').strip()
+    live_secret = data.get('live_secret', '').strip()
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("INSERT OR REPLACE INTO platform_settings (setting_key, setting_value) VALUES ('payment_mode', ?)", (mode,))
+    cursor.execute("INSERT OR REPLACE INTO platform_settings (setting_key, setting_value) VALUES ('test_razorpay_key', ?)", (test_key,))
+    cursor.execute("INSERT OR REPLACE INTO platform_settings (setting_key, setting_value) VALUES ('test_razorpay_secret', ?)", (test_secret,))
+    cursor.execute("INSERT OR REPLACE INTO platform_settings (setting_key, setting_value) VALUES ('live_razorpay_key', ?)", (live_key,))
+    cursor.execute("INSERT OR REPLACE INTO platform_settings (setting_key, setting_value) VALUES ('live_razorpay_secret', ?)", (live_secret,))
+    conn.commit()
+    conn.close()
+
+    return jsonify({"success": True, "message": f"Payment gateway settings updated to {mode.upper()} mode!", "mode": mode}), 200
+
 @app.route('/api/create_booking', methods=['POST'])
 def create_booking_api():
-    """Endpoint: Create Booking & Authentic Razorpay Order"""
+    """Endpoint: Create Booking & Authentic Razorpay Order (Dynamic Test / Live mode)"""
     data = request.form if request.form else request.get_json(silent=True) or {}
     total_amount = float(data.get('totalAmount', 349))
     amount_paise = int(total_amount * 100)
     booking_id = "HCB_" + str(int(hashlib.md5(str(os.urandom(16)).encode()).hexdigest(), 16))[:8]
 
+    # Fetch active credentials (test vs live)
+    gw = get_gateway_credentials()
+    active_key = gw['active_key']
+    active_secret = gw['active_secret']
+    active_mode = gw['mode']
+
     # Call official Razorpay Orders API
     order_id = None
-    try:
-        url = "https://api.razorpay.com/v1/orders"
-        auth_str = f"{RAZORPAY_KEY}:{RAZORPAY_SECRET}"
-        b64_auth = base64.b64encode(auth_str.encode('utf-8')).decode('utf-8')
-        payload = json.dumps({
-            "amount": amount_paise,
-            "currency": "INR",
-            "receipt": booking_id,
-            "payment_capture": 1
-        }).encode('utf-8')
-        req = urllib.request.Request(url, data=payload, headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Basic {b64_auth}"
-        }, method="POST")
-        with urllib.request.urlopen(req) as response:
-            res_data = json.loads(response.read().decode('utf-8'))
-            order_id = res_data.get('id')
-    except Exception as e:
-        print("Razorpay order creation fallback:", e)
+    if active_key and active_secret:
+        try:
+            url = "https://api.razorpay.com/v1/orders"
+            auth_str = f"{active_key}:{active_secret}"
+            b64_auth = base64.b64encode(auth_str.encode('utf-8')).decode('utf-8')
+            payload = json.dumps({
+                "amount": amount_paise,
+                "currency": "INR",
+                "receipt": booking_id,
+                "payment_capture": 1
+            }).encode('utf-8')
+            req = urllib.request.Request(url, data=payload, headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Basic {b64_auth}"
+            }, method="POST")
+            with urllib.request.urlopen(req) as response:
+                res_data = json.loads(response.read().decode('utf-8'))
+                order_id = res_data.get('id')
+        except Exception as e:
+            print(f"Razorpay order creation [{active_mode.upper()}] error:", e)
 
     return jsonify({
         "success": True,
@@ -417,8 +485,9 @@ def create_booking_api():
         "timeslot_id": data.get('selectedSlot'),
         "order_id": order_id,
         "amount": amount_paise,
-        "razorpay_key": RAZORPAY_KEY,
-        "message": "Order created successfully"
+        "razorpay_key": active_key,
+        "payment_mode": active_mode,
+        "message": f"Order created in {active_mode.upper()} mode"
     }), 200
 
 @app.route('/api/payment_success', methods=['POST'])
