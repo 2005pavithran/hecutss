@@ -1,28 +1,38 @@
 import React, { useEffect, useState } from 'react';
 
-export default function LoadingOverlay({ duration = 2000, onComplete }) {
+export default function LoadingOverlay({ duration = 5200, onComplete }) {
   const [visible, setVisible] = useState(true);
+  const [fading, setFading] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const fadeTimer = setTimeout(() => {
+      setFading(true);
+    }, duration - 400);
+
+    const removeTimer = setTimeout(() => {
       setVisible(false);
       if (onComplete) onComplete();
     }, duration);
-    return () => clearTimeout(timer);
+
+    return () => {
+      clearTimeout(fadeTimer);
+      clearTimeout(removeTimer);
+    };
   }, [duration, onComplete]);
 
   if (!visible) return null;
 
   return (
-    <div id="overlay">
-      <div className="overlay-logo-container">
-        <div className="hc-nav-btn brand-icon" style={{ width: '54px', height: '54px', fontSize: '28px', borderRadius: '14px' }}>
-          ✂️
+    <div id="overlay" className={fading ? 'fade-out' : ''}>
+      <div className="overlay-content">
+        <div className="overlay-logo-wrapper">
+          <img src="/logo.png" alt="hecutss logo" className="overlay-logo-img" />
         </div>
-        <div style={{ textAlign: 'left' }}>
+        <div className="overlay-brand-text">
           <span className="overlay-brand">hecutss</span>
-          <div className="overlay-badge">Salon Slots Sorted</div>
+          <span className="overlay-tagline">Salon Slots Sorted</span>
         </div>
+        <div className="overlay-spinner"></div>
       </div>
     </div>
   );

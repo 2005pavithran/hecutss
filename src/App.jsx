@@ -1,24 +1,219 @@
 import React, { useState, useEffect } from 'react';
 import LoadingOverlay from './components/LoadingOverlay';
+import CustomerLoginPrompt from './components/CustomerLoginPrompt';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import SalonCard from './components/SalonCard';
 import SalonMap from './components/SalonMap';
 import BookingTicketModal from './components/BookingTicketModal';
+import MyBookingsModal from './components/MyBookingsModal';
 import VendorAuthModal from './components/VendorAuthModal';
+import VendorDashboardModal from './components/VendorDashboardModal';
 import { fetchVendors } from './services/apiService';
-import { Grid, MapPin, Sparkles, SlidersHorizontal } from 'lucide-react';
+import { Grid, MapPin, Store } from 'lucide-react';
 
 export default function App() {
+  // Maintenance Mode State & Real-time Auto Listener
+  const [isMaintenanceMode, setIsMaintenanceMode] = useState(() => {
+    return localStorage.getItem('hecutss_maintenance_mode') === 'true';
+  });
+
+  useEffect(() => {
+    const checkMaintenance = () => {
+      const isMaint = localStorage.getItem('hecutss_maintenance_mode') === 'true';
+      setIsMaintenanceMode(isMaint);
+    };
+
+    window.addEventListener('storage', checkMaintenance);
+    const interval = setInterval(checkMaintenance, 1000);
+
+    return () => {
+      window.removeEventListener('storage', checkMaintenance);
+      clearInterval(interval);
+    };
+  }, []);
+
+  if (isMaintenanceMode) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        background: 'linear-gradient(145deg, #121215 0%, #1E1E24 100%)',
+        color: '#FFFFFF',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px',
+        fontFamily: "'Inter', sans-serif",
+        textAlign: 'center'
+      }}>
+        <div style={{
+          maxWidth: '540px',
+          background: 'rgba(255, 255, 255, 0.04)',
+          backdropFilter: 'blur(16px)',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
+          padding: '48px 36px',
+          borderRadius: '28px',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
+        }}>
+          <div style={{
+            width: '72px', height: '72px',
+            background: 'linear-gradient(135deg, #F2613F 0%, #E8385D 100%)',
+            borderRadius: '22px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '34px',
+            marginBottom: '24px',
+            boxShadow: '0 12px 24px rgba(242, 97, 63, 0.4)'
+          }}>
+            🛠️
+          </div>
+
+          <br />
+
+          <span style={{
+            display: 'inline-block',
+            padding: '6px 14px',
+            borderRadius: '20px',
+            background: 'rgba(239, 68, 68, 0.2)',
+            color: '#EF4444',
+            border: '1px solid rgba(239, 68, 68, 0.4)',
+            fontSize: '12px',
+            fontWeight: 'bold',
+            marginBottom: '16px'
+          }}>
+            🔴 System Maintenance Active
+          </span>
+
+          <h1 style={{
+            fontFamily: "'Fraunces', serif",
+            fontSize: '28px',
+            fontWeight: '700',
+            marginBottom: '12px',
+            lineHeight: '1.2'
+          }}>
+            hecutss.in is Under Maintenance
+          </h1>
+
+          <p style={{ color: '#A0A0AA', fontSize: '14px', lineHeight: '1.6', marginBottom: '28px' }}>
+            We are currently upgrading our platform servers to serve you better. Online salon bookings are temporarily paused and will resume shortly.
+          </p>
+
+          <button 
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              background: 'linear-gradient(135deg, #F2613F 0%, #E8385D 100%)',
+              color: '#FFFFFF',
+              border: 'none',
+              padding: '14px 28px',
+              borderRadius: '14px',
+              fontSize: '14px',
+              fontWeight: '600',
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(242, 97, 63, 0.35)'
+            }}
+          >
+            Check System Status
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const [vendors, setVendors] = useState([]);
   const [loadingVendors, setLoadingVendors] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [activeView, setActiveView] = useState('directory'); // 'directory' | 'map'
+
+  // User Customer Session State
+  const [userSession, setUserSession] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('hecutss_user_session');
+      return saved ? JSON.parse(saved) : null;
+    } catch (e) {
+      return null;
+    }
+  });
+
+  // Vendor Partner Session & Dashboard State
+  const [vendorSession, setVendorSession] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('hecutss_vendor_session');
+      return saved ? JSON.parse(saved) : null;
+    } catch (e) {
+      return null;
+    }
+  });
+
+  const [showVendorDashboard, setShowVendorDashboard] = useState(false);
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
+  const [pendingVendor, setPendingVendor] = useState(null);
   const [bookingVendor, setBookingVendor] = useState(null);
+  const [showMyBookings, setShowMyBookings] = useState(false);
   const [vendorAuthMode, setVendorAuthMode] = useState(null); // 'register' | 'login' | null
 
-  // Fetch vendors on load (implements loadVendors / fetch_vendors.php)
+  // User Bookings & Notifications State
+  const [userBookings, setUserBookings] = useState(() => {
+    try {
+      const saved = localStorage.getItem('hecutss_user_bookings');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  const [notifications, setNotifications] = useState([
+    { id: 1, title: 'Session Active', text: 'Private customer session created successfully.', time: 'Just now', unread: true },
+    { id: 2, title: 'Welcome Offer', text: 'Use code CUT20 for 20% off your salon booking.', time: '10m ago', unread: true }
+  ]);
+
+  // Save customer & vendor sessions
+  useEffect(() => {
+    try {
+      localStorage.setItem('hecutss_user_bookings', JSON.stringify(userBookings));
+    } catch (e) { }
+  }, [userBookings]);
+
+  useEffect(() => {
+    if (vendorSession) {
+      sessionStorage.setItem('hecutss_vendor_session', JSON.stringify(vendorSession));
+    } else {
+      sessionStorage.removeItem('hecutss_vendor_session');
+    }
+  }, [vendorSession]);
+
+  // Load Admin Broadcast Notices
+  const [broadcastNotice, setBroadcastNotice] = useState(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('hecutss_broadcast_notices');
+      if (saved) {
+        const notices = JSON.parse(saved);
+        const customerNotice = notices.find(n => n.target === 'all' || n.target === 'customers');
+        if (customerNotice) {
+          setBroadcastNotice(customerNotice);
+          setNotifications(prev => {
+            if (prev.some(n => n.id === customerNotice.id)) return prev;
+            return [
+              {
+                id: customerNotice.id,
+                title: customerNotice.title || 'NOTIFICATION',
+                text: customerNotice.text,
+                time: customerNotice.time || 'Just now',
+                unread: true
+              },
+              ...prev
+            ];
+          });
+        }
+      }
+    } catch (e) { }
+  }, []);
+
+  // Fetch vendors on load
   useEffect(() => {
     fetchVendors()
       .then(data => {
@@ -32,14 +227,124 @@ export default function App() {
       });
   }, []);
 
-  // Filter vendors by search term & category
+  // Intercept Shop Click: Prompt Login if not logged in
+  const handleShopClick = (vendor) => {
+    if (!userSession) {
+      setPendingVendor(vendor);
+      setShowLoginPrompt(true);
+    } else {
+      setBookingVendor(vendor);
+    }
+  };
+
+  // Customer Login Success Handler
+  const handleLoginSuccess = (sessionData) => {
+    setUserSession(sessionData);
+    setShowLoginPrompt(false);
+
+    setNotifications(prev => [
+      {
+        id: Date.now(),
+        title: 'Private Session Started',
+        text: `Welcome back, ${sessionData.name}! Your private session is now active.`,
+        time: 'Just now',
+        unread: true
+      },
+      ...prev
+    ]);
+
+    if (pendingVendor) {
+      setBookingVendor(pendingVendor);
+      setPendingVendor(null);
+    }
+  };
+
+  // Vendor Partner Auth & Login Handler
+  const handleVendorLoginSuccess = (vendorData) => {
+    sessionStorage.setItem('hecutss_vendor_session', JSON.stringify(vendorData));
+    setVendorSession(vendorData);
+    setVendorAuthMode(null);
+    window.location.href = 'vendordashboard.html';
+  };
+
+  // Vendor Shop Profile Update Handler (Edits Shop Name, Image, Address & Contact)
+  const handleUpdateVendorProfile = (updatedVendor) => {
+    setVendorSession(updatedVendor);
+
+    // Dynamically update vendor in website's directory cards & map!
+    setVendors(prev => prev.map(v => {
+      if (v.vendor_id === updatedVendor.vendor_id || v.shop_name === updatedVendor.shop_name) {
+        return {
+          ...v,
+          shop_name: updatedVendor.shop_name,
+          phone: updatedVendor.phone || updatedVendor.number,
+          number: updatedVendor.phone || updatedVendor.number,
+          address: updatedVendor.address || updatedVendor.location,
+          location: updatedVendor.address || updatedVendor.location,
+          category: updatedVendor.category,
+          shop_image: updatedVendor.shop_image
+        };
+      }
+      return v;
+    }));
+
+    setNotifications(prev => [
+      {
+        id: Date.now(),
+        title: 'Vendor Profile Updated ⚙️',
+        text: `Shop details for "${updatedVendor.shop_name}" updated live across the website.`,
+        time: 'Just now',
+        unread: true
+      },
+      ...prev
+    ]);
+  };
+
+  // Customer Logout Handler
+  const handleLogout = () => {
+    setUserSession(null);
+    sessionStorage.removeItem('hecutss_user_session');
+  };
+
+  // Vendor Logout Handler
+  const handleLogoutVendor = () => {
+    setVendorSession(null);
+    setShowVendorDashboard(false);
+    sessionStorage.removeItem('hecutss_vendor_session');
+  };
+
+  // Booking Created Handler
+  const handleBookingCreated = (newBooking) => {
+    setUserBookings(prev => [newBooking, ...prev]);
+
+    setNotifications(prev => [
+      {
+        id: Date.now(),
+        title: 'Booking Confirmed! 🎉',
+        text: `Slot reserved at ${newBooking.shop_name} (${newBooking.slot}).`,
+        time: 'Just now',
+        unread: true
+      },
+      ...prev
+    ]);
+  };
+
+  const handleCancelBooking = (bookingId) => {
+    setUserBookings(prev => prev.filter((b, idx) => (b.id || idx) !== bookingId));
+  };
+
+  const handleClearNotifications = () => {
+    setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
+  };
+
+  // Filter vendors by search query & category
   const filteredVendors = vendors.filter(v => {
-    const matchesSearch = 
+    const matchesSearch =
       v.shop_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       v.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (v.category && v.category.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    const matchesCategory = 
+    const matchesCategory =
       selectedCategory === 'all' || v.category === selectedCategory;
 
     return matchesSearch && matchesCategory;
@@ -50,19 +355,63 @@ export default function App() {
       {/* 2s Initial Loading Overlay */}
       <LoadingOverlay duration={2000} />
 
-      {/* Fixed Glassmorphism Navbar */}
-      <Navbar 
-        activeView={activeView} 
-        setActiveView={setActiveView} 
-        onOpenVendorAuth={(mode) => setVendorAuthMode(mode)} 
+      {/* Customer Login Prompt */}
+      <CustomerLoginPrompt
+        isOpen={showLoginPrompt}
+        onClose={() => setShowLoginPrompt(false)}
+        onLoginSuccess={handleLoginSuccess}
+        pendingVendor={pendingVendor}
       />
 
+      {/* Fixed Glassmorphism Navbar */}
+      <Navbar
+        activeView={activeView}
+        setActiveView={setActiveView}
+        onOpenVendorAuth={(mode) => setVendorAuthMode(mode || 'register')}
+        userSession={userSession}
+        onOpenLogin={() => { setPendingVendor(null); setShowLoginPrompt(true); }}
+        onLogout={handleLogout}
+        bookingsCount={userBookings.length}
+        onOpenMyBookings={() => setShowMyBookings(true)}
+        notifications={notifications}
+        onClearNotifications={handleClearNotifications}
+      />
+
+      {/* Admin Broadcast Announcement Banner for Customers */}
+      {broadcastNotice && (
+        <div style={{
+          background: 'linear-gradient(135deg, #F2613F 0%, #E8385D 100%)',
+          color: '#ffffff',
+          padding: '12px 20px',
+          fontSize: '14px',
+          fontWeight: '600',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          boxShadow: '0 4px 12px rgba(242, 97, 63, 0.25)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span style={{ fontSize: '18px' }}>📢</span>
+            <div>
+              <strong>{broadcastNotice.title}:</strong> {broadcastNotice.text}
+            </div>
+          </div>
+          <button 
+            type="button"
+            onClick={() => setBroadcastNotice(null)}
+            style={{ background: 'none', border: 'none', color: '#fff', fontSize: '20px', cursor: 'pointer' }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {/* Hero Section */}
-      <Hero 
-        searchQuery={searchQuery} 
-        setSearchQuery={setSearchQuery} 
-        selectedCategory={selectedCategory} 
-        setSelectedCategory={setSelectedCategory} 
+      <Hero
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        selectedCategory={selectedCategory}
+        setSelectedCategory={setSelectedCategory}
       />
 
       {/* Main Content Area */}
@@ -75,19 +424,19 @@ export default function App() {
 
           <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
             <div className="filter-chips">
-              <button 
+              <button
                 className={`chip-btn ${selectedCategory === 'all' ? 'active' : ''}`}
                 onClick={() => setSelectedCategory('all')}
               >
                 All Salons ({vendors.length})
               </button>
-              <button 
+              <button
                 className={`chip-btn ${selectedCategory === 'Haircut & Beard' ? 'active' : ''}`}
                 onClick={() => setSelectedCategory('Haircut & Beard')}
               >
                 Haircut & Beard
               </button>
-              <button 
+              <button
                 className={`chip-btn ${selectedCategory === 'Styling & Spa' ? 'active' : ''}`}
                 onClick={() => setSelectedCategory('Styling & Spa')}
               >
@@ -96,14 +445,14 @@ export default function App() {
             </div>
 
             <div style={{ background: 'var(--white)', border: '1px solid var(--line)', borderRadius: '999px', padding: '4px', display: 'flex' }}>
-              <button 
+              <button
                 className={`hc-nav-btn ${activeView === 'directory' ? 'active' : ''}`}
                 onClick={() => setActiveView('directory')}
                 style={{ padding: '6px 14px', fontSize: '13px', color: activeView === 'directory' ? 'var(--charcoal)' : 'var(--slate)' }}
               >
                 <Grid size={14} /> Cards
               </button>
-              <button 
+              <button
                 className={`hc-nav-btn ${activeView === 'map' ? 'active' : ''}`}
                 onClick={() => setActiveView('map')}
                 style={{ padding: '6px 14px', fontSize: '13px', color: activeView === 'map' ? 'var(--charcoal)' : 'var(--slate)' }}
@@ -124,10 +473,10 @@ export default function App() {
             ) : filteredVendors.length > 0 ? (
               <div id="directory" className="directory-grid">
                 {filteredVendors.map(vendor => (
-                  <SalonCard 
-                    key={vendor.vendor_id} 
-                    vendor={vendor} 
-                    onBookClick={(v) => setBookingVendor(v)} 
+                  <SalonCard
+                    key={vendor.vendor_id}
+                    vendor={vendor}
+                    onBookClick={handleShopClick}
                   />
                 ))}
               </div>
@@ -135,8 +484,8 @@ export default function App() {
               <div style={{ textAlign: 'center', padding: '60px 0', background: 'var(--white)', borderRadius: 'var(--radius-lg)', border: '1px dashed var(--line)' }}>
                 <h3>No salons match your search</h3>
                 <p style={{ color: 'var(--slate)', marginTop: '8px' }}>Try resetting your filter or search query.</p>
-                <button 
-                  className="chip-btn active" 
+                <button
+                  className="chip-btn active"
                   onClick={() => { setSearchQuery(''); setSelectedCategory('all'); }}
                   style={{ marginTop: '16px' }}
                 >
@@ -147,9 +496,9 @@ export default function App() {
           </div>
         ) : (
           /* Leaflet Map View */
-          <SalonMap 
-            vendors={filteredVendors} 
-            onBookClick={(v) => setBookingVendor(v)} 
+          <SalonMap
+            vendors={filteredVendors}
+            onBookClick={handleShopClick}
           />
         )}
       </main>
@@ -163,17 +512,39 @@ export default function App() {
 
       {/* Booking Ticket Modal (`#formModal`) */}
       {bookingVendor && (
-        <BookingTicketModal 
-          vendor={bookingVendor} 
-          onClose={() => setBookingVendor(null)} 
+        <BookingTicketModal
+          vendor={bookingVendor}
+          onClose={() => setBookingVendor(null)}
+          userSession={userSession}
+          onBookingCreated={handleBookingCreated}
+        />
+      )}
+
+      {/* My Bookings Modal */}
+      {showMyBookings && (
+        <MyBookingsModal
+          bookings={userBookings}
+          onClose={() => setShowMyBookings(false)}
+          onCancelBooking={handleCancelBooking}
         />
       )}
 
       {/* Vendor Auth / Registration Modal */}
       {vendorAuthMode && (
-        <VendorAuthModal 
-          initialMode={vendorAuthMode} 
-          onClose={() => setVendorAuthMode(null)} 
+        <VendorAuthModal
+          initialMode={vendorAuthMode}
+          onClose={() => setVendorAuthMode(null)}
+          onVendorLoginSuccess={handleVendorLoginSuccess}
+        />
+      )}
+
+      {/* Vendor Dashboard Modal */}
+      {showVendorDashboard && (
+        <VendorDashboardModal
+          vendor={vendorSession}
+          onClose={() => setShowVendorDashboard(false)}
+          onLogoutVendor={handleLogoutVendor}
+          onUpdateVendorProfile={handleUpdateVendorProfile}
         />
       )}
     </div>

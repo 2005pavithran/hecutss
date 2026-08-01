@@ -23,7 +23,12 @@ export default function SalonCard({ vendor, onBookClick }) {
   return (
     <div className="salon-card">
       <div className="salon-card__image">
-        <img src={vendor.shop_image} alt={vendor.shop_name} loading="lazy" />
+        <img 
+          src={vendor.shop_image || 'https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&fit=crop&w=800&q=80'} 
+          alt={vendor.shop_name} 
+          loading="lazy" 
+          onError={(e) => { e.target.src = 'https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&fit=crop&w=800&q=80'; }}
+        />
         <span className="salon-card__badge">{vendor.category || 'Salon'}</span>
       </div>
 
