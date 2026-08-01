@@ -11,7 +11,8 @@ export default function Navbar({
   bookingsCount = 0,
   onOpenMyBookings,
   notifications = [],
-  onClearNotifications
+  onClearNotifications,
+  onDismissNotification
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const unreadCount = notifications.filter(n => n.unread).length;
@@ -77,7 +78,7 @@ export default function Navbar({
                       <span>Notifications ({notifications.length})</span>
                       {notifications.length > 0 && (
                         <button className="notif-clear-btn" onClick={onClearNotifications}>
-                          Mark all as read
+                          Remove all seen
                         </button>
                       )}
                     </div>
@@ -85,19 +86,31 @@ export default function Navbar({
                     <div className="notif-list">
                       {notifications.length === 0 ? (
                         <div style={{ padding: '20px', textAlign: 'center', color: 'var(--slate)', fontSize: '13px' }}>
-                          No new notifications
+                          No notifications
                         </div>
                       ) : (
                         notifications.map(n => (
-                          <div key={n.id} className={`notif-item ${n.unread ? 'unread' : ''}`}>
-                            <div className="notif-icon">
-                              <Check size={14} />
+                          <div key={n.id} className={`notif-item ${n.unread ? 'unread' : ''}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1 }}>
+                              <div className="notif-icon">
+                                <Check size={14} />
+                              </div>
+                              <div>
+                                <div className="notif-title">{n.title}</div>
+                                <div className="notif-text">{n.text}</div>
+                                <div className="notif-time">{n.time}</div>
+                              </div>
                             </div>
-                            <div style={{ flex: 1 }}>
-                              <div className="notif-title">{n.title}</div>
-                              <div className="notif-text">{n.text}</div>
-                              <div className="notif-time">{n.time}</div>
-                            </div>
+                            <button 
+                              type="button" 
+                              onClick={() => {
+                                if (onDismissNotification) onDismissNotification(n.id);
+                              }}
+                              style={{ background: 'none', border: 'none', color: 'var(--slate)', fontSize: '16px', cursor: 'pointer', padding: '4px 8px' }}
+                              title="Remove notification"
+                            >
+                              ×
+                            </button>
                           </div>
                         ))
                       )}

@@ -9,7 +9,7 @@ import BookingTicketModal from './components/BookingTicketModal';
 import MyBookingsModal from './components/MyBookingsModal';
 import VendorAuthModal from './components/VendorAuthModal';
 import VendorDashboardModal from './components/VendorDashboardModal';
-import { fetchVendors } from './services/apiService';
+import { fetchVendors, getBroadcastNotices } from './services/apiService';
 import { Grid, MapPin, Store } from 'lucide-react';
 
 export default function App() {
@@ -184,32 +184,38 @@ export default function App() {
     }
   }, [vendorSession]);
 
-  // Load Admin Broadcast Notices
+  // Load Admin Broadcast Notices & Notifications with Dismissal Persistence
   const [broadcastNotice, setBroadcastNotice] = useState(null);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('hecutss_broadcast_notices');
-      if (saved) {
-        const notices = JSON.parse(saved);
-        const customerNotice = notices.find(n => n.target === 'all' || n.target === 'customers');
-        if (customerNotice) {
-          setBroadcastNotice(customerNotice);
-          setNotifications(prev => {
-            if (prev.some(n => n.id === customerNotice.id)) return prev;
-            return [
-              {
-                id: customerNotice.id,
-                title: customerNotice.title || 'NOTIFICATION',
-                text: customerNotice.text,
-                time: customerNotice.time || 'Just now',
-                unread: true
-              },
-              ...prev
-            ];
-          });
+      getBroadcastNotices().then(notices => {
+        if (Array.isArray(notices) && notices.length > 0) {
+          const dismissedRaw = localStorage.getItem('hecutss_dismissed_notifs');
+          const dismissed = dismissedRaw ? JSON.parse(dismissedRaw) : [];
+
+          const activeNotices = notices.filter(n => !dismissed.includes(n.id));
+          const customerNotice = activeNotices.find(n => n.target === 'all' || n.target === 'customers');
+
+          if (customerNotice) {
+            setBroadcastNotice(customerNotice);
+            setNotifications(prev => {
+              const prevNotifs = prev.filter(p => !dismissed.includes(p.id));
+              if (prevNotifs.some(n => n.id === customerNotice.id)) return prevNotifs;
+              return [
+                {
+                  id: customerNotice.id,
+                  title: customerNotice.title || 'NOTIFICATION',
+                  text: customerNotice.text,
+                  time: customerNotice.time || 'Just now',
+                  unread: true
+                },
+                ...prevNotifs
+              ];
+            });
+          }
         }
-      }
+      });
     } catch (e) { }
   }, []);
 
@@ -334,7 +340,25 @@ export default function App() {
   };
 
   const handleClearNotifications = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
+    const allIds = notifications.map(n => n.id);
+    setNotifications([]);
+    try {
+      const saved = localStorage.getItem('hecutss_dismissed_notifs');
+      const dismissed = saved ? JSON.parse(saved) : [];
+      localStorage.setItem('hecutss_dismissed_notifs', JSON.stringify(Array.from(new Set([...dismissed, ...allIds]))));
+    } catch (e) {}
+  };
+
+  const handleDismissNotification = (id) => {
+    setNotifications(prev => prev.filter(n => n.id !== id));
+    try {
+      const saved = localStorage.getItem('hecutss_dismissed_notifs');
+      const dismissed = saved ? JSON.parse(saved) : [];
+      if (!dismissed.includes(id)) {
+        dismissed.push(id);
+        localStorage.setItem('hecutss_dismissed_notifs', JSON.stringify(dismissed));
+      }
+    } catch (e) {}
   };
 
   // Filter vendors by search query & category
@@ -375,6 +399,7 @@ export default function App() {
         onOpenMyBookings={() => setShowMyBookings(true)}
         notifications={notifications}
         onClearNotifications={handleClearNotifications}
+        onDismissNotification={handleDismissNotification}
       />
 
       {/* Admin Broadcast Announcement Banner for Customers */}

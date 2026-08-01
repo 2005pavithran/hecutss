@@ -1,30 +1,38 @@
 import React, { useState, useEffect } from 'react';
-import { X, Store, Calendar, Clock, DollarSign, Edit3, Image as ImageIcon, MapPin, Phone, CheckCircle2, TrendingUp, User, Save, Upload, LogOut, ToggleLeft, ToggleRight, AlertCircle } from 'lucide-react';
-import { updateVendorProfileInDb, MASTER_TIME_SLOTS, getVendorDisabledSlots, setVendorDisabledSlots, getAllPlatformBookings } from '../services/apiService';
+import { X, Store, Calendar, Clock, DollarSign, Edit3, Image as ImageIcon, MapPin, Phone, CheckCircle2, TrendingUp, User, Save, Upload, LogOut, ToggleLeft, ToggleRight, AlertCircle, Plus, Trash2 } from 'lucide-react';
+import { updateVendorProfileInDb, MASTER_TIME_SLOTS, getVendorDisabledSlots, setVendorDisabledSlots, getAllPlatformBookings, toggleVendorSlotInDB, fetchServices, addVendorService, deleteVendorService } from '../services/apiService';
 
 export default function VendorDashboardModal({ vendor, onClose, onLogoutVendor, onUpdateVendorProfile }) {
-  const [activeTab, setActiveTab] = useState('bookings'); // 'bookings' | 'slots' | 'history' | 'settings'
+  const [activeTab, setActiveTab] = useState('bookings'); // 'bookings' | 'slots' | 'services' | 'settings'
 
-  const vendorId = vendor?.vendor_id || 'v101';
+  const vendorId = vendor?.vendor_id || 'vnd_luxe_01';
 
-  // Disabled Slots State
+  // Disabled Slots & Bookings DB State
   const [disabledSlots, setDisabledSlots] = useState(() => getVendorDisabledSlots(vendorId));
+  const [vendorBookings, setVendorBookings] = useState([]);
+  const [vendorServices, setVendorServices] = useState([]);
+  const [newServiceName, setNewServiceName] = useState('');
+  const [newServicePrice, setNewServicePrice] = useState('');
 
-  // Platform Bookings State
-  const [allBookings, setAllBookings] = useState(() => getAllPlatformBookings());
-
-  const vendorBookings = allBookings.filter(b => b.vendor_id === vendorId || b.shop_name === vendor?.shop_name);
+  // Load Live Data from Database
+  useEffect(() => {
+    getAllPlatformBookings(vendorId).then(data => {
+      if (Array.isArray(data)) setVendorBookings(data);
+    });
+    fetchServices(vendorId).then(services => {
+      if (Array.isArray(services)) setVendorServices(services);
+    });
+  }, [vendorId]);
 
   // Toggle slot state (Enable / Disable)
-  const toggleSlotStatus = (slotId) => {
-    let updated;
-    if (disabledSlots.includes(slotId)) {
-      updated = disabledSlots.filter(id => id !== slotId);
-    } else {
-      updated = [...disabledSlots, slotId];
-    }
-    setDisabledSlots(updated);
-    setVendorDisabledSlots(vendorId, updated);
+  const toggleSlotStatus = (slotTime) => {
+    const isCurrentlyDisabled = disabledSlots.includes(slotTime);
+    const updatedDisabled = isCurrentlyDisabled 
+      ? disabledSlots.filter(t => t !== slotTime)
+      : [...disabledSlots, slotTime];
+
+    setDisabledSlots(updatedDisabled);
+    toggleVendorSlotInDB(vendorId, slotTime, !isCurrentlyDisabled);
   };
 
 
@@ -250,6 +258,12 @@ export default function VendorDashboardModal({ vendor, onClose, onLogoutVendor, 
             <CheckCircle2 size={15} /> Booking History
           </button>
           <button 
+            className={`tab-btn ${activeTab === 'services' ? 'active' : ''}`}
+            onClick={() => setActiveTab('services')}
+          >
+            <DollarSign size={15} /> Salon Services ({vendorServices.length})
+          </button>
+          <button 
             className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => setActiveTab('settings')}
           >
@@ -318,6 +332,80 @@ export default function VendorDashboardModal({ vendor, onClose, onLogoutVendor, 
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {/* Tab: Manage Salon Services */}
+        {activeTab === 'services' && (
+          <div className="vendor-tab-content">
+            <div style={{ marginBottom: '16px', background: 'rgba(255, 255, 255, 0.05)', padding: '14px', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
+              <h4 style={{ color: 'var(--white)', margin: '0 0 4px 0', fontSize: '15px' }}><DollarSign size={16} style={{ display: 'inline', marginRight: '6px' }} /> Salon Services & Pricing</h4>
+              <p style={{ fontSize: '13px', color: '#A0A0AA', margin: 0 }}>Add or remove services offered at your salon. Changes update your customer booking form in real-time.</p>
+            </div>
+
+            {/* Add Service Form */}
+            <form 
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newServiceName.trim() || !newServicePrice) return;
+                const res = await addVendorService({
+                  vendor_id: vendorId,
+                  service_name: newServiceName.trim(),
+                  price: parseFloat(newServicePrice)
+                });
+                if (res.success) {
+                  setVendorServices(prev => [...prev, { id: res.id || Date.now(), service_name: newServiceName.trim(), price: parseFloat(newServicePrice) }]);
+                  setNewServiceName('');
+                  setNewServicePrice('');
+                }
+              }}
+              style={{ display: 'flex', gap: '10px', marginBottom: '20px', background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: '12px', border: '1px dashed rgba(255,255,255,0.1)' }}
+            >
+              <input 
+                type="text"
+                placeholder="Service Name (e.g. Beard Trim)"
+                value={newServiceName}
+                onChange={e => setNewServiceName(e.target.value)}
+                style={{ flex: 2, padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.15)', background: '#1E1E24', color: '#FFF', fontSize: '13px' }}
+                required
+              />
+              <input 
+                type="number"
+                placeholder="Price (₹)"
+                value={newServicePrice}
+                onChange={e => setNewServicePrice(e.target.value)}
+                style={{ flex: 1, padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.15)', background: '#1E1E24', color: '#FFF', fontSize: '13px' }}
+                required
+              />
+              <button 
+                type="submit"
+                style={{ padding: '10px 18px', borderRadius: '8px', border: 'none', background: 'var(--coral)', color: '#FFF', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Plus size={15} /> Add Service
+              </button>
+            </form>
+
+            {/* Services List */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {vendorServices.map(s => (
+                <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: 'rgba(255,255,255,0.04)', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div>
+                    <strong style={{ color: '#FFF', fontSize: '14px' }}>{s.service_name}</strong>
+                    <div style={{ fontSize: '13px', color: 'var(--gold)', fontWeight: 'bold', marginTop: '2px' }}>₹{s.price}</div>
+                  </div>
+                  <button 
+                    type="button"
+                    onClick={async () => {
+                      await deleteVendorService(s.id);
+                      setVendorServices(prev => prev.filter(item => item.id !== s.id));
+                    }}
+                    style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#EF4444', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
+                  >
+                    <Trash2 size={13} /> Delete
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         )}
